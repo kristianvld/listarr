@@ -16,7 +16,7 @@ import {
   type ScrapedWatchlist,
 } from "./entry-state";
 import { loadUiSnapshot, type UiSnapshot } from "./ui-snapshot";
-import { httpClient, getDiscordRateLimitInfo } from "./utils";
+import { httpClient, getDiscordRateLimitInfo, withFlareSolverrSession } from "./utils";
 
 // Use data directory if specified via env, otherwise default to current directory (for local development)
 const DATA_DIR = process.env.DATA_DIR || ".";
@@ -426,13 +426,19 @@ export async function refreshData(config: Config): Promise<void> {
 
   // Scrape sources sequentially to avoid overwhelming APIs (especially Jikan)
   // This prevents both scrapers from competing for rate limits
-  const letterboxdSnapshot = await scrapeSource(
+  const scrapeLetterboxd = (flareSolverrSession?: string) => scrapeSource(
     "Letterboxd",
     config.letterboxd,
     index,
-    (username, entryIndex) => scrapeLetterboxdWatchlist(username, entryIndex, { flareSolverrUrl: config.flareSolverrUrl }),
+    (username, entryIndex) => scrapeLetterboxdWatchlist(username, entryIndex, {
+      flareSolverrUrl: config.flareSolverrUrl,
+      flareSolverrSession,
+    }),
     config,
   );
+  const letterboxdSnapshot = config.flareSolverrUrl && config.letterboxd.length
+    ? await withFlareSolverrSession(config.flareSolverrUrl, scrapeLetterboxd)
+    : await scrapeLetterboxd();
   const malSnapshot = await scrapeSource("MyAnimeList", config.myanimelist, index, scrapeMyAnimeListWatchlist, config);
 
   const currentSnapshot: ScrapedWatchlist = {

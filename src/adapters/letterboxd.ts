@@ -29,16 +29,17 @@ type LetterboxdFetchers = {
 
 export type LetterboxdScrapeOptions = {
   flareSolverrUrl?: string | null;
+  flareSolverrSession?: string;
   fetchers?: LetterboxdFetchers;
 };
 
-function createLetterboxdFetchers(flareSolverrUrl?: string | null, overrides?: LetterboxdFetchers) {
-  if (overrides) return overrides;
+function createLetterboxdFetchers({ flareSolverrUrl, flareSolverrSession, fetchers }: LetterboxdScrapeOptions) {
+  if (fetchers) return fetchers;
 
   if (flareSolverrUrl) {
     return {
-      fetchHtml: (url: string) => fetchHtmlViaFlareSolverr(url, flareSolverrUrl),
-      fetchJson: (url: string) => fetchJsonViaFlareSolverr(url, flareSolverrUrl),
+      fetchHtml: (url: string) => fetchHtmlViaFlareSolverr(url, flareSolverrUrl, flareSolverrSession),
+      fetchJson: (url: string) => fetchJsonViaFlareSolverr(url, flareSolverrUrl, flareSolverrSession),
     };
   }
 
@@ -92,7 +93,7 @@ export async function scrapeLetterboxdWatchlist(
   index: EntryIndex,
   options?: LetterboxdScrapeOptions,
 ): Promise<ScrapedWatchlist> {
-  const { fetchHtml: fetchLetterboxdHtml, fetchJson: fetchLetterboxdJson } = createLetterboxdFetchers(options?.flareSolverrUrl, options?.fetchers);
+  const { fetchHtml: fetchLetterboxdHtml, fetchJson: fetchLetterboxdJson } = createLetterboxdFetchers(options ?? {});
   const snapshot = createScrapedWatchlist();
   // Handle pagination - start with page 1
   let currentPage = 1;

@@ -1,5 +1,5 @@
 import { load } from "cheerio";
-import ky from "ky";
+import ky, { HTTPError } from "ky";
 
 // Create a ky instance with default retry and timeout settings
 export const httpClient = ky.create({
@@ -89,9 +89,36 @@ type FlareSolverrResponse = {
   };
 };
 
+async function destroyFlareSolverrSession(endpoint: URL, session: string): Promise<void> {
+  try {
+    const result = await httpClient.post(endpoint, {
+      json: { cmd: "sessions.destroy", session },
+      retry: 0,
+      timeout: 10000,
+      throwHttpErrors: false,
+    }).json<FlareSolverrResponse>();
+    if (result.status !== "ok" && !result.message?.includes("The session doesn't exist.")) {
+      throw new Error(result.message || "Unknown error");
+    }
+  } catch (error) {
+    console.warn("[FlareSolverr] Could not close browser session:", error);
+  }
+}
+
+export async function withFlareSolverrSession<T>(flareSolverrUrl: string, fetch: (session: string) => Promise<T>): Promise<T> {
+  const endpoint = new URL("/v1", flareSolverrUrl);
+  const session = `listarr-${crypto.randomUUID()}`;
+  try {
+    // FlareSolverr creates the browser on the first request with this ID.
+    return await fetch(session);
+  } finally {
+    await destroyFlareSolverrSession(endpoint, session);
+  }
+}
+
 // Helper to fetch HTML via FlareSolverr
-export async function fetchHtmlViaFlareSolverr(url: string, flareSolverrUrl: string): Promise<string> {
-  const endpoint = new URL("/v1", flareSolverrUrl).toString();
+export async function fetchHtmlViaFlareSolverr(url: string, flareSolverrUrl: string, session?: string): Promise<string> {
+  const endpoint = new URL("/v1", flareSolverrUrl);
   console.log(`Fetching HTML via FlareSolverr from ${url}`);
   const data = (await httpClient
     .post(endpoint, {
@@ -99,9 +126,19 @@ export async function fetchHtmlViaFlareSolverr(url: string, flareSolverrUrl: str
         cmd: "request.get",
         url,
         maxTimeout: 30000,
+        session,
       },
       headers: {
         "Content-Type": "application/json",
+      },
+      // Leave time for FlareSolverr to return its own timeout before reusing the browser.
+      ...(session && { timeout: 45000 }),
+      hooks: {
+        beforeRetry: [async ({ error }) => {
+          if (session && error instanceof HTTPError && error.response.status === 500) {
+            await destroyFlareSolverrSession(endpoint, session);
+          }
+        }],
       },
     })
     .json()) as FlareSolverrResponse;
@@ -118,8 +155,8 @@ export async function fetchHtmlViaFlareSolverr(url: string, flareSolverrUrl: str
 }
 
 // Helper to fetch JSON via FlareSolverr (parses solution response)
-export async function fetchJsonViaFlareSolverr(url: string, flareSolverrUrl: string): Promise<unknown> {
-  const raw = await fetchHtmlViaFlareSolverr(url, flareSolverrUrl);
+export async function fetchJsonViaFlareSolverr(url: string, flareSolverrUrl: string, session?: string): Promise<unknown> {
+  const raw = await fetchHtmlViaFlareSolverr(url, flareSolverrUrl, session);
   try {
     // FlareSolverr returns Chromium's rendered document, which can wrap JSON in a pre element.
     const json = raw.trimStart().startsWith("<") ? load(raw)("body > pre:first-child").text() : raw;
