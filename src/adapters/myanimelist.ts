@@ -1,6 +1,6 @@
 import { ANIME_API_BASE_URL } from "../anime-provider";
 import { z } from "zod";
-import { fetchJson, fetchJsonResponse, getRetryAfterSeconds } from "../utils";
+import { fetchJsonResponse, getRetryAfterSeconds } from "../utils";
 import { MyAnimeListEntrySchema, JikanAnimeSchema, type MediaEntry } from "./schemas";
 import { idLookup } from "../id-lookup";
 import {
@@ -221,10 +221,13 @@ export async function scrapeMyAnimeListWatchlist(username: string, index: EntryI
   // Fetch all pages using pagination
   while (hasMore) {
     const url = `https://myanimelist.net/animelist/${username}/load.json?offset=${offset}`;
-    const rawData = await fetchJson(url);
+    const response = await fetchJsonResponse(url, { headers: { Accept: "application/json" } });
+    const contentType = response.headers.get("content-type");
+    if (response.status !== 200 || !/^application\/json(?:\s*;|$)/i.test(contentType ?? "")) {
+      throw new Error(`Expected MyAnimeList JSON at offset ${offset}, received HTTP ${response.status} (${contentType ?? "no content type"})`);
+    }
 
-    // Parse the array of entries
-    const malEntries = z.array(MyAnimeListEntrySchema).parse(rawData);
+    const malEntries = z.array(MyAnimeListEntrySchema).parse(await response.json());
 
     if (malEntries.length === 0) {
       hasMore = false;
